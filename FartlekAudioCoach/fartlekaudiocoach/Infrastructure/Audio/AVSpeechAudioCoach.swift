@@ -170,6 +170,7 @@ final class AVSpeechAudioCoach: NSObject, AudioCoach, AVSpeechSynthesizerDelegat
     }
 
     func speakAutomaticPulse(_ message: String, settings: AppSettings) {
+        guard settings.heartRateAnnouncementsEnabled else { return }
         requestSpeech(message, settings: settings, isAutomaticPulse: true)
     }
 

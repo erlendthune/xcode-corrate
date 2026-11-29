@@ -13,10 +13,16 @@ struct SettingsHomeView: View {
             Form {
                 Section("Audio") {
                     Stepper("Voice speed: \(settings.voiceRate, specifier: "%.2f")", value: $settings.voiceRate, in: 0.1...1.0, step: 0.05)
-                    WorkoutNumberInput(title: "Speak interval", unit: "s",
+                    Toggle("Announce heart rate", isOn: $settings.heartRateAnnouncementsEnabled)
+                        .accessibilityIdentifier("settingsHeartRateAnnouncements")
+                    Text("Turn off to hear workout instructions without heart-rate readings. Connection warnings remain enabled. The speaker button controls all audio.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    WorkoutNumberInput(title: "Heart rate speak interval", unit: "s",
                                        value: $settings.heartRateSpeakIntervalSeconds, range: 0...120,
                                        isValid: $isSpeakIntervalValid, identifier: "settingsSpeakInterval")
-                    if settings.heartRateSpeakIntervalSeconds == 0 {
+                        .disabled(!settings.heartRateAnnouncementsEnabled)
+                    if settings.heartRateAnnouncementsEnabled && settings.heartRateSpeakIntervalSeconds == 0 {
                         Text("Every received sample (when speech is not busy).")
                             .font(.caption)
                             .foregroundStyle(.secondary)

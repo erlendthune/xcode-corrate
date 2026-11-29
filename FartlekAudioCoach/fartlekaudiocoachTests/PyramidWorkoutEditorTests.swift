@@ -36,7 +36,7 @@ struct PyramidWorkoutEditorTests {
         #expect(consume(after: 0) == [.warmupStarted(minutes: 2)])
         #expect(consume(after: 94) == [.warmupMinutesRemaining(1)])
         #expect(consume(after: 95).isEmpty)
-        #expect(consume(after: 96) == [.speedUp(target: 85, repetition: 1, total: 3)])
+        #expect(consume(after: 96) == [.speedUp(target: 85, repetition: 1, total: 3, blockIndex: 0, totalBlocks: workout.blocks.count)])
     }
 
     @Test func onlySavedCustomWorkoutsCanBeDeleted() throws {

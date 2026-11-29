@@ -9,6 +9,7 @@ struct SessionTemplate: Identifiable, Codable, Equatable {
     var name: String
     var notes: String
     var blocks: [SessionBlock]
+    var mode: WorkoutMode
     var isBuiltin: Bool
     var isPremium: Bool
     /// Minutes to warm up before the first interval starts (0 means no warmup).
@@ -31,12 +32,14 @@ struct SessionTemplate: Identifiable, Codable, Equatable {
         isBuiltin: Bool = false,
         isPremium: Bool = false,
         warmupMinutes: Int = 0,
-        warmupSeconds: Int? = nil
+        warmupSeconds: Int? = nil,
+        mode: WorkoutMode = .intervals
     ) {
         self.id = id
         self.name = name
         self.notes = notes
         self.blocks = blocks
+        self.mode = mode
         self.isBuiltin = isBuiltin
         self.isPremium = isPremium
         self.warmupMinutes = warmupMinutes

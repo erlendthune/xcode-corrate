@@ -99,7 +99,7 @@ struct RunnerHomeView: View {
         NavigationStack {
             ScrollView {
                 VStack(spacing: 24) {
-                    if model.settings.audioEnabled {
+                    if model.settings.audioEnabled && model.settings.heartRateAnnouncementsEnabled {
                         HStack {
                             Spacer()
                             Text(model.settings.heartRateSpeakIntervalSeconds == 0
@@ -150,6 +150,8 @@ struct RunnerHomeView: View {
                             .font(.system(size: 20))
                             .foregroundStyle(.blue)
                     }
+                    .accessibilityLabel(model.settings.audioEnabled ? "Mute all audio" : "Enable audio")
+                    .accessibilityIdentifier("toggleAudio")
                 }
             }
         }
@@ -285,7 +287,9 @@ struct RunnerHomeView: View {
                             Text(displayedSession.name)
                                 .font(.body.weight(.medium))
                                 .lineLimit(1)
-                            Text("Warmup: \(displayedSession.warmupSummary) · \(displayedSession.blocks.count) blocks")
+                            Text(displayedSession.mode == .stayInRange
+                                 ? "Warmup: \(displayedSession.warmupSummary) · Stay in range"
+                                 : "Warmup: \(displayedSession.warmupSummary) · \(displayedSession.blocks.count) blocks")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .lineLimit(1)
@@ -381,6 +385,8 @@ struct RunnerHomeView: View {
                         .foregroundStyle(.blue)
                         .font(.system(size: 24))
                 }
+                .accessibilityLabel("Audio and heart rate settings")
+                .accessibilityIdentifier("runnerSettings")
                 .frame(maxWidth: .infinity, alignment: .trailing)
                 .frame(width: 50, height: 50)
             }
@@ -483,7 +489,8 @@ struct RunnerHomeView: View {
                 },
                 isFavorite: saved?.isFavorite ?? false,
                 createdAt: saved?.createdAt ?? Date(),
-                isBuiltIn: session.isBuiltin
+                isBuiltIn: session.isBuiltin,
+                mode: session.mode
             )
         } catch {
             editorError = error.localizedDescription
@@ -580,7 +587,9 @@ private struct SessionPickerSheet: View {
                                         .font(.caption)
                                         .foregroundStyle(.secondary)
                                     ForEach(session.blocks) { block in
-                                        Text("\(block.repetitions) repetitions · \(block.lowerTargetPercent)–\(block.upperTargetPercent)% of max")
+                                        Text(session.mode == .stayInRange
+                                             ? "Stay in range · \(block.lowerTargetPercent)–\(block.upperTargetPercent)% of max · Until stopped"
+                                             : "\(block.repetitions) repetitions · \(block.lowerTargetPercent)–\(block.upperTargetPercent)% of max")
                                             .font(.caption)
                                             .foregroundStyle(.secondary)
                                     }
@@ -674,7 +683,9 @@ private struct SessionPickerSheet: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text(workout.blocks.map {
-                        "\($0.iterations)× \($0.lowerHR)–\($0.upperHR)%"
+                        workout.mode == .stayInRange
+                            ? "Stay in range · \($0.lowerHR)–\($0.upperHR)% · Until stopped"
+                            : "\($0.iterations)× \($0.lowerHR)–\($0.upperHR)%"
                     }.joined(separator: " → "))
                         .font(.caption)
                         .foregroundStyle(.secondary)
