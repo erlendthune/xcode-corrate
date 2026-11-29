@@ -8,7 +8,12 @@ private enum FartlekPhase {
     case slowdownToStart
     case slowdown
     case speedup
+    case maintainingRange
     case finished
+}
+
+private enum RangePosition {
+    case below, within, above
 }
 
 final class DefaultSessionEngine: SessionEngine {
@@ -18,6 +23,7 @@ final class DefaultSessionEngine: SessionEngine {
     private var repetition = 1
     private var warmupStartedAt: Date?
     private var lastSpokenWarmupMinute: Int?
+    private var lastRangePosition: RangePosition?
 
     func reset(session: SessionTemplate) {
         self.session = session
@@ -26,6 +32,7 @@ final class DefaultSessionEngine: SessionEngine {
         repetition = 1
         warmupStartedAt = nil
         lastSpokenWarmupMinute = nil
+        lastRangePosition = nil
     }
 
     /// Comparisons and emitted cue targets use percentages of maximum HR.
@@ -67,24 +74,27 @@ final class DefaultSessionEngine: SessionEngine {
             }
 
         case .warmupFinished:
-            if samplePercent > lowerPercent {
+            if session.mode == .stayInRange {
+                phase = .maintainingRange
+                cues = rangeCues(percent: samplePercent, lower: lowerPercent, upper: upperPercent)
+            } else if samplePercent > lowerPercent {
                 phase = .slowdownToStart
                 cues.append(.slowDownToStart(target: lowerPercent))
             } else {
                 phase = .speedup
-                cues.append(.speedUp(target: upperPercent, repetition: repetition, total: block.repetitions))
+                cues.append(.speedUp(target: upperPercent, repetition: repetition, total: block.repetitions, blockIndex: blockIndex, totalBlocks: session.blocks.count))
             }
 
         case .slowdownToStart:
             if samplePercent <= lowerPercent {
                 phase = .speedup
-                cues.append(.speedUp(target: upperPercent, repetition: repetition, total: block.repetitions))
+                cues.append(.speedUp(target: upperPercent, repetition: repetition, total: block.repetitions, blockIndex: blockIndex, totalBlocks: session.blocks.count))
             }
 
         case .slowdown:
             if samplePercent <= lowerPercent {
                 if repetition >= block.repetitions {
-                    cues.append(.blockCompleted(blockIndex: blockIndex))
+                    cues.append(.blockCompleted(blockIndex: blockIndex, totalBlocks: session.blocks.count))
                     blockIndex += 1
                     repetition = 1
                     if blockIndex >= session.blocks.count {
@@ -94,20 +104,24 @@ final class DefaultSessionEngine: SessionEngine {
                         let nextBlock = session.blocks[blockIndex]
                         phase = .speedup
                         cues.append(.blockStarted(blockIndex: blockIndex, repetition: repetition))
-                        cues.append(.speedUp(target: nextBlock.upperTargetPercent, repetition: repetition, total: nextBlock.repetitions))
+                        cues.append(.speedUp(target: nextBlock.upperTargetPercent, repetition: repetition, total: nextBlock.repetitions, blockIndex: blockIndex, totalBlocks: session.blocks.count))
                     }
                 } else {
+                    cues.append(.lapCompleted(blockIndex: blockIndex, totalBlocks: session.blocks.count, repetition: repetition, total: block.repetitions))
                     repetition += 1
                     phase = .speedup
-                    cues.append(.speedUp(target: upperPercent, repetition: repetition, total: block.repetitions))
+                    cues.append(.speedUp(target: upperPercent, repetition: repetition, total: block.repetitions, blockIndex: blockIndex, totalBlocks: session.blocks.count))
                 }
             }
 
         case .speedup:
             if samplePercent >= upperPercent {
-                cues.append(.slowDown(target: lowerPercent, repetition: repetition, total: block.repetitions))
+                cues.append(.slowDown(target: lowerPercent, repetition: repetition, total: block.repetitions, blockIndex: blockIndex, totalBlocks: session.blocks.count))
                 phase = .slowdown
             }
+
+        case .maintainingRange:
+            cues = rangeCues(percent: samplePercent, lower: lowerPercent, upper: upperPercent)
 
         case .finished:
             break
@@ -116,4 +130,14 @@ final class DefaultSessionEngine: SessionEngine {
         return cues
     }
 
+    private func rangeCues(percent: Int, lower: Int, upper: Int) -> [SessionCue] {
+        let position: RangePosition = percent < lower ? .below : percent > upper ? .above : .within
+        guard position != lastRangePosition else { return [] }
+        lastRangePosition = position
+        switch position {
+        case .below: return [.speedUpToStayInRange(lower: lower, upper: upper)]
+        case .within: return [.stayInRange(lower: lower, upper: upper)]
+        case .above: return [.slowDownToStayInRange(lower: lower, upper: upper)]
+        }
+    }
 }

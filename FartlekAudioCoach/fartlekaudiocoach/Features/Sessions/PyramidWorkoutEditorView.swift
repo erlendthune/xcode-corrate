@@ -47,25 +47,45 @@ struct PyramidWorkoutEditorView: View {
                 Toggle("Favorite", isOn: $model.workout.isFavorite)
             }
 
+            Section {
+                Picker("Coaching mode", selection: Binding(
+                    get: { model.workout.mode },
+                    set: { model.setMode($0) }
+                )) {
+                    ForEach(WorkoutMode.allCases, id: \.self) { mode in
+                        Text(mode.title).tag(mode)
+                    }
+                }
+                .accessibilityIdentifier("workoutCoachingMode")
+            } footer: {
+                Text(model.workout.mode == .stayInRange
+                     ? "Stay between the lower and upper targets until you press Stop. There are no laps."
+                     : "Alternate between the upper effort target and lower recovery target. Stay in range requires a single block.")
+            }
+
             ForEach(Array(model.workout.blocks.enumerated()), id: \.element.id) { index, block in
                 blockSection(block, index: index)
             }
 
             Section {
-                Button {
-                    model.addBlock()
-                } label: {
-                    Label("Add Block", systemImage: "plus.circle")
+                if model.workout.mode == .intervals {
+                    Button {
+                        model.addBlock()
+                    } label: {
+                        Label("Add Block", systemImage: "plus.circle")
+                    }
+                    .disabled(model.workout.blocks.count >= PyramidWorkout.maximumBlockCount)
+                    .accessibilityIdentifier("addPyramidBlock")
                 }
-                .disabled(model.workout.blocks.count >= PyramidWorkout.maximumBlockCount)
-                .accessibilityIdentifier("addPyramidBlock")
                 if let message = model.validationMessage {
                     Text(message)
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
             } footer: {
-                Text("Use up to six blocks. Heart-rate targets are percentages of your maximum heart rate.")
+                Text(model.workout.mode == .stayInRange
+                     ? "Heart-rate targets are percentages of your maximum heart rate."
+                     : "Use up to six blocks. Heart-rate targets are percentages of your maximum heart rate.")
             }
 
             Section {
@@ -229,11 +249,13 @@ struct PyramidWorkoutEditorView: View {
             get: { model.workout.blocks.first { $0.id == block.id } ?? block },
             set: { model.updateBlock($0) }
         )
-        return Section("Block \(index + 1)") {
-            WorkoutNumberInput(title: "Repetitions", unit: "",
-                               value: binding.iterations, range: 1...100,
-                               isValid: numberValidity("iterations-\(block.id)"),
-                               identifier: "workoutRepetitions-\(block.id)")
+        return Section(model.workout.mode == .stayInRange ? "Target range" : "Block \(index + 1)") {
+            if model.workout.mode == .intervals {
+                WorkoutNumberInput(title: "Repetitions", unit: "",
+                                   value: binding.iterations, range: 1...100,
+                                   isValid: numberValidity("iterations-\(block.id)"),
+                                   identifier: "workoutRepetitions-\(block.id)")
+            }
             WorkoutNumberInput(title: "Lower target", unit: "%",
                                value: binding.lowerHR, range: 1...99,
                                isValid: numberValidity("lower-\(block.id)"),
@@ -242,11 +264,13 @@ struct PyramidWorkoutEditorView: View {
                                value: binding.upperHR, range: 2...100,
                                isValid: numberValidity("upper-\(block.id)"),
                                identifier: "workoutUpperHR-\(block.id)")
-            Button("Remove Block", role: .destructive) {
-                invalidNumberFields.remove("iterations-\(block.id)")
-                invalidNumberFields.remove("lower-\(block.id)")
-                invalidNumberFields.remove("upper-\(block.id)")
-                model.removeBlock(id: block.id)
+            if model.workout.mode == .intervals {
+                Button("Remove Block", role: .destructive) {
+                    invalidNumberFields.remove("iterations-\(block.id)")
+                    invalidNumberFields.remove("lower-\(block.id)")
+                    invalidNumberFields.remove("upper-\(block.id)")
+                    model.removeBlock(id: block.id)
+                }
             }
         }
     }

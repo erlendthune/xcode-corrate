@@ -12,6 +12,7 @@ struct SessionSummaryView: View {
                         .font(.headline)
                         .accessibilityIdentifier("sessionSummaryName")
                     LabeledContent("Warmup", value: session.warmupSummary)
+                    LabeledContent("Coaching mode", value: session.mode.title)
                     Text("Read-only workout summary")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -23,12 +24,12 @@ struct SessionSummaryView: View {
                     }
                 }
 
-                Section("Blocks") {
+                Section(session.mode == .stayInRange ? "Target range" : "Blocks") {
                     ForEach(Array(session.blocks.enumerated()), id: \.element.id) { index, block in
                         VStack(alignment: .leading, spacing: 6) {
-                            Text("Block \(index + 1)")
+                            Text(session.mode == .stayInRange ? "Stay in range" : "Block \(index + 1)")
                                 .font(.headline)
-                            Text("\(block.repetitions) repetitions")
+                            Text(session.mode == .stayInRange ? "Until stopped" : "\(block.repetitions) repetitions")
                             Text("\(block.lowerTargetPercent)–\(block.upperTargetPercent)% of maximum heart rate")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)

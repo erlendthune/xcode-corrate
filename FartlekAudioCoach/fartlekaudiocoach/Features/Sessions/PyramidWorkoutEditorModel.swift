@@ -62,6 +62,15 @@ final class PyramidWorkoutEditorModel: ObservableObject {
         return nil
     }
 
+    func setMode(_ mode: WorkoutMode) {
+        do {
+            try workout.setMode(mode)
+            errorMessage = nil
+        } catch {
+            errorMessage = "Stay in range uses one target band. Remove extra blocks before switching modes."
+        }
+    }
+
     func updateBlock(_ block: HeartRateInterval) {
         replaceBlocks(workout.blocks.map { $0.id == block.id ? block : $0 })
     }
@@ -77,6 +86,8 @@ final class PyramidWorkoutEditorModel: ObservableObject {
     private func replaceBlocks(_ blocks: [HeartRateInterval]) {
         do {
             try workout.setBlocks(blocks)
+        } catch PyramidWorkout.ValidationError.rangeRequiresSingleBlock {
+            errorMessage = "Stay in range requires exactly one target band."
         } catch {
             errorMessage = "A pyramid workout supports at most \(PyramidWorkout.maximumBlockCount) blocks."
         }
@@ -100,7 +111,8 @@ final class PyramidWorkoutEditorModel: ObservableObject {
                 warmupSeconds: workout.warmupSeconds,
                 blocks: workout.blocks,
                 isFavorite: workout.isFavorite,
-                createdAt: createsCopy ? Date() : workout.createdAt
+                createdAt: createsCopy ? Date() : workout.createdAt,
+                mode: workout.mode
             )
             guard storageManager.saveWorkout(saved) else {
                 errorMessage = storageManager.lastError?.localizedDescription ?? "Unable to save workout. Please try again."

@@ -259,6 +259,7 @@ final class RunnerViewModel: ObservableObject {
 
     func updateSettings(_ updated: AppSettings) {
         let intervalChanged = settings.heartRateSpeakIntervalSeconds != updated.heartRateSpeakIntervalSeconds
+        let heartRateAnnouncementsChanged = settings.heartRateAnnouncementsEnabled != updated.heartRateAnnouncementsEnabled
         let cueFormatChanged = settings.displayMode != updated.displayMode || settings.maxHeartRate != updated.maxHeartRate
         let audioWasEnabled = settings.audioEnabled
         settings = updated
@@ -272,7 +273,7 @@ final class RunnerViewModel: ObservableObject {
         } else if !audioWasEnabled && updated.audioEnabled {
             beginHeartRateWatchdogTask()
         }
-        if intervalChanged { resetAnnouncementSchedule() }
+        if intervalChanged || heartRateAnnouncementsChanged { resetAnnouncementSchedule() }
         // Keep rapid edits in order so an older save cannot overwrite the latest one.
         let previousSave = settingsSaveTask
         settingsSaveTask = Task { [settingsStore] in
@@ -301,7 +302,8 @@ final class RunnerViewModel: ObservableObject {
     
     func announceWithTimeRemaining() {
         updateHeartRateAvailability()
-        guard settings.audioEnabled, !isHeartRateMissing, let sample = latestSample else { return }
+        guard settings.audioEnabled, settings.heartRateAnnouncementsEnabled,
+              !isHeartRateMissing, let sample = latestSample else { return }
         
         let display = settings.displayMode == .bpm ? sample.bpm : sample.percent
         
@@ -323,7 +325,8 @@ final class RunnerViewModel: ObservableObject {
     
     func announceHeartRateOnly() {
         updateHeartRateAvailability()
-        guard settings.audioEnabled, !isHeartRateMissing, let sample = latestSample else { return }
+        guard settings.audioEnabled, settings.heartRateAnnouncementsEnabled,
+              !isHeartRateMissing, let sample = latestSample else { return }
         
         let display = settings.displayMode == .bpm ? sample.bpm : sample.percent
         audioCoach.speak("\(display)", settings: settings)
@@ -332,6 +335,10 @@ final class RunnerViewModel: ObservableObject {
     private func resetAnnouncementSchedule() {
         stopCountdownTimer()
         lastHeartRateAnnounceTime = announcementClock()
+        guard settings.heartRateAnnouncementsEnabled else {
+            secondsUntilNextAnnouncement = 0
+            return
+        }
         let interval = max(0, settings.heartRateSpeakIntervalSeconds)
         secondsUntilNextAnnouncement = interval
         // This timer is display-only. Speech is always driven by a fresh sample.
@@ -356,6 +363,10 @@ final class RunnerViewModel: ObservableObject {
 
     /// Display-only: an expired countdown waits for a fresh Bluetooth reading.
     func updateAnnouncementCountdown() {
+        guard settings.heartRateAnnouncementsEnabled else {
+            secondsUntilNextAnnouncement = 0
+            return
+        }
         let interval = max(0, settings.heartRateSpeakIntervalSeconds)
         guard interval > 0 else {
             secondsUntilNextAnnouncement = 0
@@ -395,7 +406,7 @@ final class RunnerViewModel: ObservableObject {
         let isFirstSample = !hasAnnouncedFirstSample
         hasAnnouncedFirstSample = true
         let interval = max(0, settings.heartRateSpeakIntervalSeconds)
-        if interval > 0 && countdownTimer == nil { startCountdownTimer() }
+        if settings.heartRateAnnouncementsEnabled && interval > 0 && countdownTimer == nil { startCountdownTimer() }
 
         // Match HeartMonitor: instructions take precedence over pulse speech.
         if isRunning {
@@ -433,6 +444,7 @@ final class RunnerViewModel: ObservableObject {
             return
         }
 
+        guard settings.heartRateAnnouncementsEnabled else { return }
         let elapsed = lastHeartRateAnnounceTime.map { now - $0 } ?? .infinity
         if isFirstSample || interval == 0 || elapsed >= Double(interval) {
             // Consume one interval even when busy speech discards this pulse.
@@ -549,17 +561,34 @@ final class RunnerViewModel: ObservableObject {
             return "\(minutes) minutes left of warm up."
         case .blockStarted:
             return ""
-        case .blockCompleted:
-            return "Block completed."
+        case .lapCompleted(let blockIndex, let totalBlocks, let repetition, let total):
+            return "Block \(blockIndex + 1) of \(totalBlocks), lap \(repetition) of \(total) completed."
+        case .blockCompleted(let blockIndex, let totalBlocks):
+            return "Block \(blockIndex + 1) of \(totalBlocks) completed."
         case .sessionCompleted:
             return "Good job. Fartlek completed."
         case .slowDownToStart(let target):
             return "Heart rate too high. Slow down to \(cueTargetText(percent: target)) before starting the first interval."
-        case .slowDown(let target, let repetition, let total):
-            return "Rep \(repetition) of \(total). Slow down to \(cueTargetText(percent: target)) to recover."
-        case .speedUp(let target, let repetition, let total):
-            return "Rep \(repetition) of \(total). Speed up to \(cueTargetText(percent: target))."
+        case .slowDown(let target, let repetition, let total, let blockIndex, let totalBlocks):
+            return "Block \(blockIndex + 1) of \(totalBlocks), lap \(repetition) of \(total). Slow down to \(cueTargetText(percent: target)) to recover."
+        case .speedUp(let target, let repetition, let total, let blockIndex, let totalBlocks):
+            return "Block \(blockIndex + 1) of \(totalBlocks), lap \(repetition) of \(total). Speed up to \(cueTargetText(percent: target))."
+        case .stayInRange(let lower, let upper):
+            return "Stay between \(cueRangeText(lower: lower, upper: upper))."
+        case .speedUpToStayInRange(let lower, let upper):
+            return "Speed up to stay between \(cueRangeText(lower: lower, upper: upper))."
+        case .slowDownToStayInRange(let lower, let upper):
+            return "Slow down to stay between \(cueRangeText(lower: lower, upper: upper))."
         }
+    }
+
+    private func cueRangeText(lower: Int, upper: Int) -> String {
+        if settings.displayMode == .bpm {
+            let lowerBPM = HeartRateConverter.bpm(from: lower, maxHeartRate: settings.maxHeartRate)
+            let upperBPM = HeartRateConverter.bpm(from: upper, maxHeartRate: settings.maxHeartRate)
+            return "\(lowerBPM) and \(upperBPM) BPM"
+        }
+        return "\(lower) and \(upper) percent of max heart rate"
     }
 
     private func cueTargetText(percent: Int) -> String {

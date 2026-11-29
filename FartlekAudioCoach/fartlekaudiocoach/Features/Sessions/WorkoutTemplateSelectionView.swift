@@ -141,7 +141,9 @@ struct WorkoutTemplateSelectionView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Text(workout.blocks.isEmpty ? "No intervals configured" : workout.blocks.map {
-                        "\($0.iterations)× \($0.lowerHR)–\($0.upperHR)%"
+                        workout.mode == .stayInRange
+                            ? "Stay in range · \($0.lowerHR)–\($0.upperHR)% · Until stopped"
+                            : "\($0.iterations)× \($0.lowerHR)–\($0.upperHR)%"
                     }.joined(separator: " → "))
                         .font(.caption)
                         .foregroundStyle(.secondary)

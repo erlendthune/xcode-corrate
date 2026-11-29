@@ -66,10 +66,10 @@ struct fartlekaudiocoachTests {
         let upper = displayInBPM ? "85 BPM" : "85%"
         let instructions: [(Int, String)] = [
             (75, "Heart rate too high. Slow down to \(lower) before starting the first interval."),
-            (60, "Rep 1 of 2. Speed up to \(upper)."),
-            (85, "Rep 1 of 2. Slow down to \(lower) to recover."),
-            (60, "Rep 2 of 2. Speed up to \(upper)."),
-            (85, "Rep 2 of 2. Slow down to \(lower) to recover."),
+            (60, "Block 1 of 1, lap 1 of 2. Speed up to \(upper)."),
+            (85, "Block 1 of 1, lap 1 of 2. Slow down to \(lower) to recover."),
+            (60, "Block 1 of 1, lap 2 of 2. Speed up to \(upper)."),
+            (85, "Block 1 of 1, lap 2 of 2. Slow down to \(lower) to recover."),
             (60, "Good job. Fartlek completed.")
         ]
         for (bpm, instruction) in instructions {
@@ -78,6 +78,135 @@ struct fartlekaudiocoachTests {
             #expect(audio.messages.last == instruction)
         }
         #expect(!model.isRunning)
+    }
+
+    @MainActor
+    @Test(arguments: [PyramidWorkout.zone2LowAerobic, .zone4HighAerobic], [true, false])
+    func rangeCoachingSpeaksBothLimits(workout: PyramidWorkout, displayInBPM: Bool) {
+        let heartRate = BackgroundTestHeartRateService()
+        let audio = BackgroundTestAudioCoach()
+        let model = RunnerViewModel(heartRateService: heartRate,
+                                    settingsStore: BackgroundTestSettingsStore(),
+                                    sessionStore: BackgroundTestSessionStore(),
+                                    sessionEngine: DefaultSessionEngine(), audioCoach: audio)
+        defer { model.disconnect() }
+        var settings = model.settings
+        settings.audioEnabled = true
+        settings.maxHeartRate = 200
+        settings.displayMode = displayInBPM ? .bpm : .percent
+        model.updateSettings(settings)
+        var session = workout.asSessionTemplate()
+        session.warmupSeconds = 0
+        model.selectSession(session)
+        heartRate.onConnectionStateChanged?(.connected(HeartRateDevice(id: UUID(), name: "Monitor")))
+        model.startSession()
+        model.selectSession(PyramidWorkout.flatFartlek.asSessionTemplate())
+        let lower = session.blocks[0].lowerTargetPercent
+        let upper = session.blocks[0].upperTargetPercent
+        let range = displayInBPM ? "\(lower * 2) and \(upper * 2) BPM"
+            : "\(lower) and \(upper) percent of max heart rate"
+        let now = Date()
+        func deliver(_ percent: Int) {
+            heartRate.onSample?(HeartRateSample(bpm: percent * 2, percent: 0, timestamp: now))
+        }
+        deliver(lower)
+        audio.messages.removeAll()
+        let instructions: [(Int, String)] = [
+            (lower, "Stay between \(range)."),
+            (lower - 1, "Speed up to stay between \(range)."),
+            (lower, "Stay between \(range)."),
+            (upper + 1, "Slow down to stay between \(range)."),
+            (upper, "Stay between \(range).")
+        ]
+        for (percent, expected) in instructions {
+            let count = audio.messages.count
+            deliver(percent)
+            #expect(audio.messages.count == count + 1)
+            #expect(audio.messages.last == expected)
+            #expect(model.lastMessage == expected)
+            #expect(model.isRunning)
+            #expect(model.runningSession == session)
+            #expect(!model.cues.contains(.sessionCompleted))
+            deliver(percent)
+            #expect(model.cues.isEmpty)
+            #expect(audio.messages.count == count + 1)
+            model.toggleDisplayMode()
+            #expect(model.lastMessage != expected)
+            model.toggleDisplayMode()
+            #expect(model.lastMessage == expected)
+            #expect(audio.messages.count == count + 1)
+        }
+        #expect(!audio.messages.contains { $0.contains("lap") || $0.contains("recover") })
+        model.stopSession()
+        #expect(!model.isRunning)
+        #expect(model.runningSession == nil)
+        #expect(model.lastMessage.isEmpty)
+        let stoppedCount = audio.messages.count
+        deliver(lower - 1)
+        #expect(audio.messages.count == stoppedCount)
+        #expect(model.cues.isEmpty)
+    }
+
+    @MainActor
+    @Test(arguments: [true, false], [0, 60])
+    func blockAndLapAnnouncements(displayInBPM: Bool, warmupSeconds: Int) {
+        let heartRate = BackgroundTestHeartRateService()
+        let audio = BackgroundTestAudioCoach()
+        let model = RunnerViewModel(heartRateService: heartRate,
+                                    settingsStore: BackgroundTestSettingsStore(),
+                                    sessionStore: BackgroundTestSessionStore(),
+                                    sessionEngine: DefaultSessionEngine(), audioCoach: audio)
+        defer { model.disconnect() }
+        var settings = model.settings
+        settings.audioEnabled = true
+        settings.maxHeartRate = 100
+        settings.displayMode = displayInBPM ? .bpm : .percent
+        model.updateSettings(settings)
+        model.selectSession(SessionTemplate(name: "Two blocks", blocks: [
+            SessionBlock(repetitions: 2, lowerTargetPercent: 60, upperTargetPercent: 85),
+            SessionBlock(repetitions: 1, lowerTargetPercent: 65, upperTargetPercent: 90)
+        ], warmupSeconds: warmupSeconds))
+        heartRate.onConnectionStateChanged?(.connected(HeartRateDevice(id: UUID(), name: "Monitor")))
+        model.startSession()
+        // The running workout, not a later selection, determines block totals.
+        model.selectSession(SessionTemplate(name: "Other selection", blocks: [
+            SessionBlock(repetitions: 8, lowerTargetPercent: 60, upperTargetPercent: 85)
+        ]))
+        let start = Date()
+        func deliver(_ bpm: Int, after seconds: Int = 0) {
+            heartRate.onSample?(HeartRateSample(bpm: bpm, percent: 0,
+                                               timestamp: start.addingTimeInterval(Double(seconds))))
+        }
+        deliver(60)
+        if warmupSeconds > 0 { deliver(60, after: warmupSeconds) }
+        let upper = displayInBPM ? "85 BPM" : "85%"
+        let nextUpper = displayInBPM ? "90 BPM" : "90%"
+        audio.messages.removeAll()
+        deliver(60, after: warmupSeconds)
+        #expect(audio.messages == ["Block 1 of 2, lap 1 of 2. Speed up to \(upper)."])
+        deliver(85)
+        audio.messages.removeAll()
+        deliver(60)
+        #expect(audio.messages == [
+            "Block 1 of 2, lap 1 of 2 completed.",
+            "Block 1 of 2, lap 2 of 2. Speed up to \(upper)."
+        ])
+        deliver(60)
+        #expect(model.cues.isEmpty)
+        #expect(audio.messages.filter { $0 == "Block 1 of 2, lap 1 of 2 completed." }.count == 1)
+        deliver(85)
+        audio.messages.removeAll()
+        deliver(60)
+        #expect(audio.messages == [
+            "Block 1 of 2 completed.",
+            "Block 2 of 2, lap 1 of 1. Speed up to \(nextUpper)."
+        ])
+        deliver(90)
+        audio.messages.removeAll()
+        deliver(65)
+        #expect(audio.messages == ["Block 2 of 2 completed.", "Good job. Fartlek completed."])
+        #expect(!model.isRunning)
+        #expect(model.runningSession == nil)
     }
 
     @MainActor
@@ -209,7 +338,7 @@ struct fartlekaudiocoachTests {
         let pulseAttempts = audio.automaticPulseAttempts.count
         deliver(60)
 
-        let finalCues: [SessionCue] = [.blockCompleted(blockIndex: 0), .sessionCompleted]
+        let finalCues: [SessionCue] = [.blockCompleted(blockIndex: 0, totalBlocks: 1), .sessionCompleted]
         let finalMessage = "Good job. Fartlek completed."
         #expect(!model.isRunning)
         #expect(model.runningSession == nil)
@@ -302,13 +431,16 @@ struct fartlekaudiocoachTests {
         }
         #expect(consume(75).isEmpty)
         #expect(consume(75) == [.slowDownToStart(target: 60)])
-        #expect(consume(60) == [.speedUp(target: 85, repetition: 1, total: iterations)])
+        #expect(consume(60) == [.speedUp(target: 85, repetition: 1, total: iterations, blockIndex: 0, totalBlocks: 1)])
         for iteration in 1...iterations {
-            #expect(consume(85) == [.slowDown(target: 60, repetition: iteration, total: iterations)])
+            #expect(consume(85) == [.slowDown(target: 60, repetition: iteration, total: iterations, blockIndex: 0, totalBlocks: 1)])
             if iteration == iterations {
-                #expect(consume(60) == [.blockCompleted(blockIndex: 0), .sessionCompleted])
+                #expect(consume(60) == [.blockCompleted(blockIndex: 0, totalBlocks: 1), .sessionCompleted])
             } else {
-                #expect(consume(60) == [.speedUp(target: 85, repetition: iteration + 1, total: iterations)])
+                #expect(consume(60) == [
+                    .lapCompleted(blockIndex: 0, totalBlocks: 1, repetition: iteration, total: iterations),
+                    .speedUp(target: 85, repetition: iteration + 1, total: iterations, blockIndex: 0, totalBlocks: 1)
+                ])
             }
         }
         #expect(consume(85).isEmpty)
@@ -372,6 +504,103 @@ struct fartlekaudiocoachTests {
     }
 
     @MainActor
+    @Test(arguments: [0, 20], [true, false])
+    func instructionsOnlyAudioKeepsGuidance(interval: Int, audioEnabled: Bool) {
+        let heartRate = BackgroundTestHeartRateService()
+        let audio = BackgroundTestAudioCoach()
+        var elapsed: TimeInterval = 0
+        let model = RunnerViewModel(heartRateService: heartRate,
+                                    settingsStore: BackgroundTestSettingsStore(),
+                                    sessionStore: BackgroundTestSessionStore(),
+                                    sessionEngine: DefaultSessionEngine(), audioCoach: audio,
+                                    announcementClock: { elapsed })
+        defer { model.disconnect() }
+        var settings = model.settings
+        settings.audioEnabled = audioEnabled
+        settings.heartRateAnnouncementsEnabled = false
+        settings.heartRateSpeakIntervalSeconds = interval
+        settings.maxHeartRate = 100
+        model.updateSettings(settings)
+        model.currentSession = SessionTemplate(name: "Instructions only", blocks: [
+            SessionBlock(repetitions: 1, lowerTargetPercent: 60, upperTargetPercent: 80)
+        ], warmupMinutes: 1)
+        heartRate.onConnectionStateChanged?(.connected(HeartRateDevice(id: UUID(), name: "Monitor")))
+        let start = Date()
+        func deliver(_ bpm: Int, at seconds: TimeInterval) {
+            elapsed = seconds
+            heartRate.onSample?(HeartRateSample(bpm: bpm, percent: bpm,
+                                               timestamp: start.addingTimeInterval(seconds)))
+        }
+        deliver(60, at: 0)
+        model.startSession()
+        deliver(60, at: 1)
+        deliver(60, at: 30)
+        deliver(60, at: 61)
+        deliver(60, at: 62)
+        deliver(80, at: 63)
+        deliver(60, at: 64)
+        model.announceHeartRateOnly()
+        model.announceWithTimeRemaining()
+        #expect(audio.automaticPulseAttempts.isEmpty)
+        #expect(model.secondsUntilNextAnnouncement == 0)
+        #expect(audio.messages.contains("Session started.") == audioEnabled)
+        #expect(audio.messages.contains("Warm up 1 minutes.") == audioEnabled)
+        #expect(audio.messages.contains(where: { $0.contains("Speed up to") }) == audioEnabled)
+        #expect(audio.messages.contains(where: { $0.contains("to recover") }) == audioEnabled)
+        #expect(audio.messages.contains("Good job. Fartlek completed.") == audioEnabled)
+        #expect(!audio.messages.contains("60"))
+        model.updateHeartRateAvailability(now: Date().addingTimeInterval(11))
+        #expect(audio.messages.contains(where: { $0.contains("No heart rate received") }) == audioEnabled)
+        model.stopSession()
+        #expect(audio.messages.contains("Fartlek stopped.") == audioEnabled)
+        if !audioEnabled { #expect(audio.messages.isEmpty) }
+    }
+
+    @MainActor
+    @Test func enablingAudioRespectsHeartRatePreference() {
+        let heartRate = BackgroundTestHeartRateService()
+        let audio = BackgroundTestAudioCoach()
+        var elapsed: TimeInterval = 0
+        let model = RunnerViewModel(heartRateService: heartRate,
+                                    settingsStore: BackgroundTestSettingsStore(),
+                                    sessionStore: BackgroundTestSessionStore(),
+                                    sessionEngine: DefaultSessionEngine(), audioCoach: audio,
+                                    announcementClock: { elapsed })
+        defer { model.disconnect() }
+        var settings = model.settings
+        settings.heartRateAnnouncementsEnabled = false
+        model.updateSettings(settings)
+        heartRate.onConnectionStateChanged?(.connected(HeartRateDevice(id: UUID(), name: "Monitor")))
+        heartRate.onSample?(HeartRateSample(bpm: 100, percent: 54, timestamp: Date()))
+        model.toggleAudio()
+        #expect(model.settings.audioEnabled)
+        #expect(audio.messages.isEmpty)
+        settings = model.settings
+        settings.heartRateAnnouncementsEnabled = true
+        model.updateSettings(settings)
+        #expect(model.secondsUntilNextAnnouncement == settings.heartRateSpeakIntervalSeconds)
+        elapsed = Double(settings.heartRateSpeakIntervalSeconds)
+        heartRate.onSample?(HeartRateSample(bpm: 100, percent: 54, timestamp: Date()))
+        #expect(audio.automaticPulseAttempts.count == 1)
+        #expect(audio.messages.count == 1)
+    }
+
+    @MainActor
+    @Test func heartRateAnnouncementPreferenceDecodesOlderSettings() throws {
+        var settings = AppSettings.default
+        settings.audioEnabled = true
+        settings.maxHeartRate = 192
+        settings.heartRateAnnouncementsEnabled = false
+        let encoded = try JSONEncoder().encode(settings)
+        #expect(try JSONDecoder().decode(AppSettings.self, from: encoded) == settings)
+        var legacy = try #require(JSONSerialization.jsonObject(with: encoded) as? [String: Any])
+        legacy.removeValue(forKey: "heartRateAnnouncementsEnabled")
+        let legacyData = try JSONSerialization.data(withJSONObject: legacy)
+        settings.heartRateAnnouncementsEnabled = true
+        #expect(try JSONDecoder().decode(AppSettings.self, from: legacyData) == settings)
+    }
+
+    @MainActor
     @Test func bluetoothSamplesAdvanceWarmupAfterSuspension() {
         let heartRate = BackgroundTestHeartRateService()
         let audio = BackgroundTestAudioCoach()
@@ -409,7 +638,7 @@ struct fartlekaudiocoachTests {
         deliver(after: 301)
         #expect(model.cues == [.speedUp(
             target: 80,
-            repetition: 1, total: 1
+            repetition: 1, total: 1, blockIndex: 0, totalBlocks: 1
         )])
         #expect(audio.messages.contains(model.lastMessage))
     }
@@ -698,12 +927,12 @@ struct fartlekaudiocoachTests {
         #expect(model.cues == [.slowDownToStart(target: 61)])
         verifyToggles(targetPercent: 61)
         deliver(100)
-        #expect(model.cues == [.speedUp(target: 73, repetition: 1, total: 3)])
+        #expect(model.cues == [.speedUp(target: 73, repetition: 1, total: 3, blockIndex: 0, totalBlocks: 1)])
         deliver(120)
         #expect(model.cues.isEmpty)
         verifyToggles(targetPercent: 73)
         deliver(150)
-        #expect(model.cues == [.slowDown(target: 61, repetition: 1, total: 3)])
+        #expect(model.cues == [.slowDown(target: 61, repetition: 1, total: 3, blockIndex: 0, totalBlocks: 1)])
         verifyToggles(targetPercent: 61)
         let spokenCount = audio.messages.count
         var changed = model.settings
@@ -713,7 +942,10 @@ struct fartlekaudiocoachTests {
         #expect(model.lastMessage.contains("122 BPM"))
         #expect(audio.messages.count == spokenCount)
         deliver(100)
-        #expect(model.cues == [.speedUp(target: 73, repetition: 2, total: 3)])
+        #expect(model.cues == [
+            .lapCompleted(blockIndex: 0, totalBlocks: 1, repetition: 1, total: 3),
+            .speedUp(target: 73, repetition: 2, total: 3, blockIndex: 0, totalBlocks: 1)
+        ])
     }
 
     @MainActor
