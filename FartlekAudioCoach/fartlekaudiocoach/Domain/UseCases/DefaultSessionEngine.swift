@@ -17,13 +17,16 @@ private enum RangePosition {
 }
 
 final class DefaultSessionEngine: SessionEngine {
+    private static let rangeCueCooldown: TimeInterval = 30
+
     private var session: SessionTemplate?
     private var phase: FartlekPhase = .started
     private var blockIndex = 0
     private var repetition = 1
     private var warmupStartedAt: Date?
     private var lastSpokenWarmupMinute: Int?
-    private var lastRangePosition: RangePosition?
+    private var lastAnnouncedRangePosition: RangePosition?
+    private var lastRangeCueTime: Date?
 
     func reset(session: SessionTemplate) {
         self.session = session
@@ -32,7 +35,8 @@ final class DefaultSessionEngine: SessionEngine {
         repetition = 1
         warmupStartedAt = nil
         lastSpokenWarmupMinute = nil
-        lastRangePosition = nil
+        lastAnnouncedRangePosition = nil
+        lastRangeCueTime = nil
     }
 
     /// Comparisons and emitted cue targets use percentages of maximum HR.
@@ -76,7 +80,7 @@ final class DefaultSessionEngine: SessionEngine {
         case .warmupFinished:
             if session.mode == .stayInRange {
                 phase = .maintainingRange
-                cues = rangeCues(percent: samplePercent, lower: lowerPercent, upper: upperPercent)
+                cues = rangeCues(percent: samplePercent, lower: lowerPercent, upper: upperPercent, now: now)
             } else if samplePercent > lowerPercent {
                 phase = .slowdownToStart
                 cues.append(.slowDownToStart(target: lowerPercent))
@@ -121,7 +125,7 @@ final class DefaultSessionEngine: SessionEngine {
             }
 
         case .maintainingRange:
-            cues = rangeCues(percent: samplePercent, lower: lowerPercent, upper: upperPercent)
+            cues = rangeCues(percent: samplePercent, lower: lowerPercent, upper: upperPercent, now: now)
 
         case .finished:
             break
@@ -130,10 +134,17 @@ final class DefaultSessionEngine: SessionEngine {
         return cues
     }
 
-    private func rangeCues(percent: Int, lower: Int, upper: Int) -> [SessionCue] {
+    private func rangeCues(percent: Int, lower: Int, upper: Int, now: Date) -> [SessionCue] {
         let position: RangePosition = percent < lower ? .below : percent > upper ? .above : .within
-        guard position != lastRangePosition else { return [] }
-        lastRangePosition = position
+        guard position != lastAnnouncedRangePosition else { return [] }
+        if let lastRangeCueTime,
+           now.timeIntervalSince(lastRangeCueTime) < Self.rangeCueCooldown {
+            return []
+        }
+        // Do not queue boundary crossings or consume them during the cooldown.
+        // A fresh reading after it expires determines the next instruction.
+        lastAnnouncedRangePosition = position
+        lastRangeCueTime = now
         switch position {
         case .below: return [.speedUpToStayInRange(lower: lower, upper: upper)]
         case .within: return [.stayInRange(lower: lower, upper: upper)]

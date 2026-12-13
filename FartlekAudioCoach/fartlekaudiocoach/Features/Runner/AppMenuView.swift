@@ -115,6 +115,13 @@ struct AppMenuView: View {
     private var helpContent: some View {
         Group {
             Section("Learn more") {
+                NavigationLink("Getting started") {
+                    GettingStartedGuideView(settings: Binding(
+                        get: { runnerModel.settings },
+                        set: { runnerModel.updateSettings($0) }
+                    ))
+                }
+                .accessibilityIdentifier("gettingStartedGuide")
                 NavigationLink("History of fartlek") {
                     Form {
                         fartlekHistoryContent
@@ -130,6 +137,10 @@ struct AppMenuView: View {
             }
             Section("Connect your monitor") {
                 Text("Enable Bluetooth and put your monitor into heart-rate broadcasting mode. Open the Monitor selection button and select your device. Start Session becomes available once connected and receiving heart-rate data.")
+                DisclosureGroup("Using a Garmin watch") {
+                    GarminMonitorGuideContent()
+                }
+                .accessibilityIdentifier("helpGarminSetup")
             }
             Section("Set up a workout") {
                 Text("Open the Session selection button to choose a workout and edit warmup minutes, lower and upper heart-rate targets, and repetition count. Targets are percentages of your maximum heart rate.")

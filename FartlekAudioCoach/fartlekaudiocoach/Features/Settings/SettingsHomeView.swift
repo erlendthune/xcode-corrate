@@ -11,6 +11,14 @@ struct SettingsHomeView: View {
     var body: some View {
         NavigationStack {
             Form {
+                Section("Guide") {
+                    Toggle("Show guide at startup", isOn: $settings.showGuideAtStartup)
+                        .accessibilityIdentifier("settingsShowGuideAtStartup")
+                    NavigationLink("Getting started") {
+                        GettingStartedGuideView(settings: $settings)
+                    }
+                    .accessibilityIdentifier("settingsGettingStartedGuide")
+                }
                 Section("Audio") {
                     Stepper("Voice speed: \(settings.voiceRate, specifier: "%.2f")", value: $settings.voiceRate, in: 0.1...1.0, step: 0.05)
                     Toggle("Announce heart rate", isOn: $settings.heartRateAnnouncementsEnabled)

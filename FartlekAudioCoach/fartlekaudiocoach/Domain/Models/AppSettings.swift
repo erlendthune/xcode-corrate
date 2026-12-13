@@ -15,6 +15,7 @@ struct AppSettings: Codable, Equatable {
     var autoUpdateRestHeartRate: Bool
     var autoUpdateMaxHeartRate: Bool
     var heartRateAnnouncementsEnabled: Bool = true
+    var showGuideAtStartup: Bool = true
 
     static let `default` = AppSettings(
         audioEnabled: false,
@@ -33,6 +34,7 @@ extension AppSettings {
         case audioEnabled, voiceRate, heartRateSpeakIntervalSeconds, displayMode
         case restHeartRate, maxHeartRate, autoUpdateRestHeartRate, autoUpdateMaxHeartRate
         case heartRateAnnouncementsEnabled
+        case showGuideAtStartup
     }
 
     init(from decoder: Decoder) throws {
@@ -47,5 +49,6 @@ extension AppSettings {
         autoUpdateMaxHeartRate = try values.decode(Bool.self, forKey: .autoUpdateMaxHeartRate)
         // Older installations announced heart rate whenever audio was enabled.
         heartRateAnnouncementsEnabled = try values.decodeIfPresent(Bool.self, forKey: .heartRateAnnouncementsEnabled) ?? true
+        showGuideAtStartup = try values.decodeIfPresent(Bool.self, forKey: .showGuideAtStartup) ?? true
     }
 }

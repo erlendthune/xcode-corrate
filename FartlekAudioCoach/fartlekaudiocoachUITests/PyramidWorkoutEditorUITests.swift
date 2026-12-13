@@ -5,7 +5,7 @@ final class PyramidWorkoutEditorUITests: XCTestCase {
     func testHelpIncludesHistoryAndAllTemplateGuides() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launch()
+        launchRunner(app)
         let menu = app.buttons["appMenu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 20))
         menu.tap()
@@ -47,7 +47,7 @@ final class PyramidWorkoutEditorUITests: XCTestCase {
     func testAboutIncludesCorrateHistoryAndInspiration() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launch()
+        launchRunner(app)
         let menu = app.buttons["appMenu"]
         XCTAssertTrue(menu.waitForExistence(timeout: 20))
         menu.tap()
@@ -65,7 +65,7 @@ final class PyramidWorkoutEditorUITests: XCTestCase {
     func testLoadPyramidWorkoutIntoRunner() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launch()
+        launchRunner(app)
 
         for name in ["Easy Recovery", "Gentle Fartlek", "Flat Fartlek", "Classic Pyramid", "Custom workout"] {
             let picker = app.buttons["selectSession"]
@@ -95,7 +95,7 @@ final class PyramidWorkoutEditorUITests: XCTestCase {
     func testRangeWorkoutKeepsModeWhenReopenedFromRunner() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launch()
+        launchRunner(app)
         let picker = app.buttons["selectSession"]
         XCTAssertTrue(picker.waitForExistence(timeout: 20))
         picker.tap()
@@ -124,7 +124,7 @@ final class PyramidWorkoutEditorUITests: XCTestCase {
     func testCreateAndRenameSavedWorkout() throws {
         continueAfterFailure = false
         let app = XCUIApplication()
-        app.launch()
+        launchRunner(app)
 
         let sessionPicker = app.buttons["selectSession"]
         XCTAssertTrue(sessionPicker.waitForExistence(timeout: 20))
@@ -155,6 +155,81 @@ final class PyramidWorkoutEditorUITests: XCTestCase {
         renamedRow.swipeLeft()
         app.buttons["Delete"].firstMatch.tap()
         XCTAssertFalse(app.staticTexts[renamed].exists)
+    }
+
+    @MainActor
+    func testStartupGuidePreferencePersistsAndGuideCanBeReopened() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        launchRunner(app)
+        app.buttons["runnerSettings"].tap()
+        let setting = app.switches["settingsShowGuideAtStartup"]
+        XCTAssertTrue(setting.waitForExistence(timeout: 5))
+        let originallyEnabled = setting.value as? String == "1"
+        if !originallyEnabled { setting.tap() }
+        app.navigationBars["Settings"].buttons["Done"].tap()
+        XCTAssertTrue(app.buttons["runnerSettings"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        let dismissGuide = app.buttons["dismissStartupGuide"]
+        XCTAssertTrue(dismissGuide.waitForExistence(timeout: 20))
+        let guideSetting = app.switches["guideShowAtStartup"]
+        XCTAssertEqual(guideSetting.value as? String, "1")
+        guideSetting.tap()
+        dismissGuide.tap()
+        XCTAssertTrue(app.buttons["runnerSettings"].waitForExistence(timeout: 5))
+
+        app.terminate()
+        app.launch()
+        XCTAssertTrue(app.buttons["runnerSettings"].waitForExistence(timeout: 20))
+        XCTAssertFalse(dismissGuide.waitForExistence(timeout: 5))
+        app.buttons["runnerSettings"].tap()
+        XCTAssertTrue(setting.waitForExistence(timeout: 5))
+        XCTAssertEqual(setting.value as? String, "0")
+        app.buttons["settingsGettingStartedGuide"].tap()
+        XCTAssertTrue(app.navigationBars["Getting started"].waitForExistence(timeout: 5))
+        XCTAssertEqual(guideSetting.value as? String, "0")
+        app.navigationBars["Getting started"].buttons.element(boundBy: 0).tap()
+        if originallyEnabled { setting.tap() }
+        app.navigationBars["Settings"].buttons["Done"].tap()
+    }
+
+    @MainActor
+    func testHelpIncludesGettingStartedAndGarminBroadcastInstructions() throws {
+        continueAfterFailure = false
+        let app = XCUIApplication()
+        launchRunner(app)
+        app.buttons["appMenu"].tap()
+        app.buttons["menu-help"].tap()
+        XCTAssertTrue(app.navigationBars["Help"].waitForExistence(timeout: 5))
+        app.buttons["gettingStartedGuide"].tap()
+        XCTAssertTrue(app.navigationBars["Getting started"].waitForExistence(timeout: 5))
+        XCTAssertTrue(app.switches["guideShowAtStartup"].exists)
+        app.navigationBars["Getting started"].buttons.element(boundBy: 0).tap()
+
+        let garmin = app.buttons["helpGarminSetup"]
+        scrollTo(garmin, in: app)
+        garmin.tap()
+        let compatibility = app.staticTexts["garminBroadcastCompatibility"]
+        scrollTo(compatibility, in: app)
+        XCTAssertTrue(compatibility.label.contains("ANT+"))
+        let automatic = app.staticTexts["garminAutomaticBroadcast"]
+        scrollTo(automatic, in: app)
+        XCTAssertTrue(automatic.label.contains("Broadcast During Activity"))
+        XCTAssertTrue(automatic.label.contains("each activity"))
+        let support = app.descendants(matching: .any)["garminBroadcastSupport"].firstMatch
+        scrollTo(support, in: app)
+        XCTAssertTrue(support.exists)
+    }
+
+    @MainActor
+    private func launchRunner(_ app: XCUIApplication) {
+        app.launch()
+        XCTAssertTrue(app.navigationBars["Fartlek"].waitForExistence(timeout: 20))
+        let guide = app.buttons["dismissStartupGuide"]
+        if guide.waitForExistence(timeout: 5) { guide.tap() }
+        XCTAssertTrue(app.buttons["appMenu"].isHittable)
     }
 
     @MainActor

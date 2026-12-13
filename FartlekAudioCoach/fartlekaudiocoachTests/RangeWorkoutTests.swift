@@ -29,15 +29,14 @@ struct RangeWorkoutTests {
         #expect(consume(lower - 1, after: 600).isEmpty)
         #expect(consume(lower - 1) == [.speedUpToStayInRange(lower: lower, upper: upper)])
         #expect(consume(lower - 2).isEmpty)
-        #expect(consume(lower) == [.stayInRange(lower: lower, upper: upper)])
-        #expect(consume(upper).isEmpty)
-        #expect(consume(upper + 1) == [.slowDownToStayInRange(lower: lower, upper: upper)])
-        #expect(consume(upper + 2).isEmpty)
-        #expect(consume(upper) == [.stayInRange(lower: lower, upper: upper)])
-        // Jumping across the whole band replaces the correction immediately.
-        #expect(consume(upper + 1) == [.slowDownToStayInRange(lower: lower, upper: upper)])
-        #expect(consume(lower - 1) == [.speedUpToStayInRange(lower: lower, upper: upper)])
-        #expect(consume((lower + upper) / 2) == [.stayInRange(lower: lower, upper: upper)])
+        #expect(consume(lower, after: 631) == [.stayInRange(lower: lower, upper: upper)])
+        #expect(consume(upper, after: 632).isEmpty)
+        #expect(consume(upper + 1, after: 661) == [.slowDownToStayInRange(lower: lower, upper: upper)])
+        #expect(consume(upper + 2, after: 662).isEmpty)
+        #expect(consume(upper, after: 691) == [.stayInRange(lower: lower, upper: upper)])
+        #expect(consume(upper + 1, after: 721) == [.slowDownToStayInRange(lower: lower, upper: upper)])
+        #expect(consume(lower - 1, after: 751) == [.speedUpToStayInRange(lower: lower, upper: upper)])
+        #expect(consume((lower + upper) / 2, after: 781) == [.stayInRange(lower: lower, upper: upper)])
         #expect(consume(lower, after: 3600).isEmpty)
         #expect(consume(upper, after: 7200).isEmpty)
         // A new run must not inherit the previous range state.
@@ -62,6 +61,44 @@ struct RangeWorkoutTests {
             : percent > 70 ? .slowDownToStayInRange(lower: 60, upper: 70)
             : .stayInRange(lower: 60, upper: 70)
         #expect(engine.consume(sample: sample, settings: .default, now: now) == [expected])
+    }
+
+    @Test(arguments: [79, 91])
+    func rangeGuidanceCooldownSuppressesBoundaryChatter(outside: Int) {
+        let engine = DefaultSessionEngine()
+        let session = SessionTemplate(name: "Range", blocks: [
+            SessionBlock(repetitions: 1, lowerTargetPercent: 80, upperTargetPercent: 90)
+        ], mode: .stayInRange)
+        engine.reset(session: session)
+        let start = Date()
+        func consume(_ percent: Int, at seconds: TimeInterval) -> [SessionCue] {
+            let now = start.addingTimeInterval(seconds)
+            return engine.consume(sample: HeartRateSample(bpm: percent, percent: percent, timestamp: now),
+                                  settings: .default, now: now)
+        }
+        let correction: SessionCue = outside < 80
+            ? .speedUpToStayInRange(lower: 80, upper: 90)
+            : .slowDownToStayInRange(lower: 80, upper: 90)
+        #expect(consume(outside, at: 0).isEmpty)
+        #expect(consume(outside, at: 0) == [correction])
+        for second in 1..<30 {
+            #expect(consume(second.isMultiple(of: 2) ? outside : 85, at: Double(second)).isEmpty)
+        }
+        // Returning outside does not repeat the last instruction, even at expiry.
+        #expect(consume(outside, at: 30).isEmpty)
+        #expect(consume(85, at: 31) == [.stayInRange(lower: 80, upper: 90)])
+        #expect(consume(outside, at: 32).isEmpty)
+        #expect(consume(outside, at: 60.9).isEmpty)
+        // No new crossing is needed once the cooldown expires.
+        #expect(consume(outside, at: 61) == [correction])
+        // A suppressed crossing must not produce stale guidance later.
+        let opposite = outside < 80 ? 91 : 79
+        #expect(consume(opposite, at: 62).isEmpty)
+        #expect(consume(85, at: 91) == [.stayInRange(lower: 80, upper: 90)])
+        #expect(consume(85, at: 200).isEmpty)
+        engine.reset(session: session)
+        #expect(consume(outside, at: 201).isEmpty)
+        #expect(consume(outside, at: 201) == [correction])
     }
 
     @Test func rangeModeRequiresExactlyOneBand() throws {
