@@ -69,6 +69,8 @@ struct RunnerHomeView: View {
     @State private var showingSessions = false
     @State private var monitorDestination: MonitorDestination?
     @State private var showingSettings = false
+    @State private var showingStartupGuide = false
+    @State private var didCheckStartupGuide = false
     @State private var showingMenu = false
     @State private var showingStopConfirmation = false
     @State private var pendingMenuSelection: AppMenuSelection?
@@ -157,6 +159,10 @@ struct RunnerHomeView: View {
         }
         .task {
             await model.loadSettings()
+            if !didCheckStartupGuide {
+                didCheckStartupGuide = true
+                showingStartupGuide = model.settings.showGuideAtStartup
+            }
         }
         .onAppear {
             model.updateHeartRateAvailability()
@@ -170,6 +176,14 @@ struct RunnerHomeView: View {
         }
         .onReceive(environment.$selectedSession) { session in
             if let session { model.selectSession(session) }
+        }
+        .sheet(isPresented: $showingStartupGuide) {
+            NavigationStack {
+                GettingStartedGuideView(settings: Binding(
+                    get: { model.settings },
+                    set: { model.updateSettings($0) }
+                ), showsDoneButton: true)
+            }
         }
         .sheet(isPresented: $showingMenu, onDismiss: openSelectedMenuScreen) {
             AppMenuSheet { selection in

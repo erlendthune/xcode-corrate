@@ -23,7 +23,11 @@ The aerobic presets use **Stay in range** mode. After warmup, Zone 2 announces:
 - Above 70%: “Slow down to stay between 60 and 70 percent of max heart rate.”
 
 Both boundaries are included. Guidance is announced when entering or leaving the
-range, not on every reading. BPM mode speaks the converted BPM limits instead.
+range, with a 30-second cooldown between range instructions to avoid chatter near
+a boundary. The first instruction is immediate after warmup. During the cooldown,
+crossings are not queued; the next fresh reading after it expires gives guidance
+only if your position differs from the last announced position. Regular heart-rate
+announcements keep their own schedule. BPM mode speaks the converted BPM limits instead.
 There are no laps or automatic completion; press Stop to finish. The editor lets
 you switch any single-block workout to Stay in range and adjust its limits.
 Heart-rate lag can cause overshoot, so coaching cannot guarantee staying in range.
